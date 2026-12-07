@@ -553,13 +553,22 @@ void Gui::DrawMenu() {
 
     ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None | ImGuiDockNodeFlags_NoDockingInCentralNode);
 
-    if (ImGui::IsKeyPressed(TOGGLE_BTN, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-        (ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false) &&
-         Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0))) {
-        if ((ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false)) && GetMenu()) {
+#if defined(__ANDROID__)
+    // SDL2's Android joystick driver (Android_OnPadDown) translates an unattached
+    // gamepad's B button into SDL_SCANCODE_ESCAPE (ImGuiKey_Escape), which would
+    // open the menu during reconnects or on unrecognized pads. Android toggles
+    // the menu via the touch hamburger or gamepad Select/Back instead.
+    const bool escapeToggle = false;
+#else
+    const bool escapeToggle = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+#endif
+    const bool padToggle =
+        ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false) &&
+        Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(CVAR_IMGUI_CONTROLLER_NAV, 0);
+    if (ImGui::IsKeyPressed(TOGGLE_BTN, false) || escapeToggle || padToggle) {
+        if ((escapeToggle || padToggle) && GetMenu()) {
             GetMenu()->ToggleVisibility();
-        } else if ((ImGui::IsKeyPressed(TOGGLE_BTN, false) || ImGui::IsKeyPressed(TOGGLE_PAD_BTN, false)) &&
-                   GetMenuBar()) {
+        } else if ((ImGui::IsKeyPressed(TOGGLE_BTN, false) || padToggle) && GetMenuBar()) {
             GetMenuBar()->ToggleVisibility();
         }
         Ship::Context::GetInstance()->GetWindow()->GetMouseStateManager()->UpdateMouseCapture();
