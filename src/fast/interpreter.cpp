@@ -43,6 +43,7 @@
 
 #include "fast/interpreter.h"
 #include "fast/dl_walk_bounds.h"
+#include "fast/low_address.h"
 #include "fast/lus_gbi.h"
 #include "fast/backends/gfx_window_manager_api.h"
 #include "fast/backends/gfx_rendering_api.h"
@@ -5588,35 +5589,31 @@ bool gfx_texture_handler_f3d(F3DGfx** cmd0) {
 }
 
 // If SegAddr fell through every resolution path, w1 came back unchanged as a
-// raw value. Low-VA values cannot normally be valid host pointers;
-// dereferencing them in GfxSpVertex SIGSEGVs at fault_addr = resolved_w1.
-// Skip the load and log so the upstream state corruption that seeded the
-// bad pointer remains traceable. Mirrors the SETTIMG guard logic.
+// raw value; dereferencing it in GfxSpVertex SIGSEGVs at fault_addr =
+// resolved_w1. Skip the load and log so the upstream state corruption that
+// seeded the bad pointer remains traceable. Mirrors the SETTIMG guard logic.
 //
-// Exception: if the address lies inside a loaded PE/ELF module, it's a
-// real `.rodata` Vtx array from a TCC mod whose DLL got loaded at a low
-// preferred base. Those are valid and must NOT be rejected — accepting
-// them lets mods place Vtx tables in static storage instead of having to
-// malloc + memcpy a heap copy at every init.
-static inline bool gfx_vtx_addr_is_unresolved(const void* addr) {
-    uintptr_t i = (uintptr_t)addr;
-#if defined(__SWITCH__) || defined(__PS5__)
-    // Switch homebrew hands out valid heap pointers below 4 GB (observed 0xa2xxxxxx), so the 4 GB cutoff
-    // below rejected every Vtx table and left a black screen. Stale N64 segment leftovers stay under
-    // 0x10000000, the same bound the SETTIMG guard uses.
-    if (i == 0 || i > 0x0FFFFFFFu) {
-        return false;
+// Two kinds of low address are valid:
+//  - Inside the segmented range, a real `.rodata` Vtx array from a TCC mod
+//    whose DLL got loaded at a low preferred base, or a registered range.
+//  - Above it, the host heap itself: Windows without high-entropy ASLR puts
+//    the scene arena below 4 GB, and rejecting it dropped every polygon
+//    (issue #23). Only unmapped addresses are rejected there. On Switch and
+//    PS5, whose heaps are always low, the readability probe accepts them all.
+static inline bool gfx_vtx_addr_is_unresolved(const void* addr, size_t vertexCount) {
+    switch (Fast::ClassifyLowAddress(reinterpret_cast<uintptr_t>(addr))) {
+        case Fast::LowAddressClass::Host:
+            return false;
+        case Fast::LowAddressClass::SegmentLeftover:
+            return !gfxPointerInLoadedModule(addr) && !gfxPointerInTrustedLowVARange(addr);
+        case Fast::LowAddressClass::AmbiguousLow:
+            break;
     }
-#elif UINTPTR_MAX > 0xFFFFFFFFu
-    if (i == 0 || i >= 0x100000000ull) {
-        return false;
-    }
+#if UINTPTR_MAX > 0xFFFFFFFFu
+    return vertexCount != 0 && !gfxPointerHasReadableBytes(addr, vertexCount * sizeof(F3DVtx));
 #else
-    if (i > 0x0FFFFFFFu) {
-        return false;
-    }
+    return false;
 #endif
-    return !gfxPointerInLoadedModule(addr) && !gfxPointerInTrustedLowVARange(addr);
 }
 
 // Almost all versions of the microcode have their own version of this opcode
@@ -5628,7 +5625,7 @@ bool gfx_vtx_handler_f3dex2(F3DGfx** cmd0) {
     uint32_t v_dest_end = C0(1, 7);
     const F3DVtx* vertices = (const F3DVtx*)gfx->SegAddr(cmd->words.w1);
 
-    if (gfx_vtx_addr_is_unresolved(vertices)) {
+    if (gfx_vtx_addr_is_unresolved(vertices, n_vertices)) {
         SPDLOG_ERROR("G_VTX(f3dex2) skipped: unresolved addr=0x{:x} n={} dest_end={} (raw w1=0x{:x})",
                      (uintptr_t)vertices, n_vertices, v_dest_end, (uintptr_t)cmd->words.w1);
         return false;
@@ -5648,7 +5645,7 @@ bool gfx_vtx_handler_f3dex(F3DGfx** cmd0) {
     F3DGfx* cmd = *cmd0;
 
     const F3DVtx* vertices = (const F3DVtx*)gfx->SegAddr(cmd->words.w1);
-    if (gfx_vtx_addr_is_unresolved(vertices)) {
+    if (gfx_vtx_addr_is_unresolved(vertices, C0(10, 6))) {
         SPDLOG_ERROR("G_VTX(f3dex) skipped: unresolved addr=0x{:x} n={} dest={} (raw w1=0x{:x})",
                      (uintptr_t)vertices, C0(10, 6), C0(17, 7), (uintptr_t)cmd->words.w1);
         return false;
@@ -5663,7 +5660,7 @@ bool gfx_vtx_handler_f3d(F3DGfx** cmd0) {
     F3DGfx* cmd = *cmd0;
 
     const F3DVtx* vertices = (const F3DVtx*)gfx->SegAddr(cmd->words.w1);
-    if (gfx_vtx_addr_is_unresolved(vertices)) {
+    if (gfx_vtx_addr_is_unresolved(vertices, (C0(0, 16)) / sizeof(F3DVtx))) {
         SPDLOG_ERROR("G_VTX(f3d) skipped: unresolved addr=0x{:x} n={} dest={} (raw w1=0x{:x})",
                      (uintptr_t)vertices, (C0(0, 16)) / sizeof(F3DVtx), C0(16, 4),
                      (uintptr_t)cmd->words.w1);
