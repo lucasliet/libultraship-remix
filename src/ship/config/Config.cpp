@@ -266,9 +266,7 @@ AudioBackend Config::GetCurrentAudioBackend() {
         return AudioBackend::SDL;
     }
 
-    if (backendName == "null") {
-        return AudioBackend::NUL;
-    }
+    // "null" is not honored: older versions saved it after a single failed launch, and no menu offers it.
 
     SPDLOG_TRACE("Could not find AudioBackend matching value from config file ({}). Returning default AudioBackend.",
                  backendName);

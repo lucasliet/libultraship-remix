@@ -1,5 +1,6 @@
 #include "ship/audio/SDLAudioPlayer.h"
 #include <spdlog/spdlog.h>
+#include <string>
 
 namespace Ship {
 
@@ -21,11 +22,38 @@ void SDLAudioPlayer::DoClose() {
 }
 
 bool SDLAudioPlayer::DoInit() {
-    if (SDL_Init(SDL_INIT_AUDIO) != 0) {
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         SPDLOG_ERROR("SDL init error: {}", SDL_GetError());
-        return false;
+        return OpenDeviceWithAnyDriver();
     }
+    if (OpenDevice()) {
+        return true;
+    }
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    return OpenDeviceWithAnyDriver();
+}
 
+bool SDLAudioPlayer::OpenDeviceWithAnyDriver() {
+    for (int i = 0; i < SDL_GetNumAudioDrivers(); i++) {
+        const std::string driver = SDL_GetAudioDriver(i);
+        if (driver == "disk" || driver == "dummy") {
+            continue;
+        }
+
+        SDL_setenv("SDL_AUDIODRIVER", driver.c_str(), 1);
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+            SPDLOG_ERROR("SDL audio driver {} init error: {}", driver, SDL_GetError());
+            continue;
+        }
+        if (OpenDevice()) {
+            return true;
+        }
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
+    return false;
+}
+
+bool SDLAudioPlayer::OpenDevice() {
     // Always open with the correct number of output channels
     mNumChannels = this->GetNumOutputChannels();
 
@@ -43,7 +71,8 @@ bool SDLAudioPlayer::DoInit() {
         return false;
     }
 
-    SPDLOG_INFO("SDL Audio initialized: {} channels, {} Hz", mNumChannels, this->GetSampleRate());
+    SPDLOG_INFO("SDL Audio initialized: driver {}, {} channels, {} Hz", SDL_GetCurrentAudioDriver(), mNumChannels,
+                this->GetSampleRate());
 
     SDL_PauseAudioDevice(mDevice, 0);
     return true;
