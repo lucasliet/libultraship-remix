@@ -1260,6 +1260,7 @@ void Interpreter::TextureCacheClear() {
     }
     mTextureCache.map.clear();
     mTextureCache.lru.clear();
+    mImportingNode = nullptr;
     // Pre-allocate buckets so the map never rehashes during normal operation.
     // Rehashing invalidates all iterators, including those stored in LRU entries.
     mTextureCache.map.reserve(TEXTURE_CACHE_MAX_SIZE);
@@ -1302,6 +1303,7 @@ static bool PortTextureCacheVerifyEnabled() {
 bool Interpreter::TextureCacheLookup(int i, const TextureCacheKey& key) {
     TextureCacheMap::iterator it = mTextureCache.map.find(key);
     TextureCacheNode** n = &mRenderingState.mTextures[i];
+    mImportingNode = nullptr;
 
     const bool verify = PortTextureCacheVerifyEnabled() && key.texture_addr != nullptr && key.size_bytes != 0;
     uint64_t content_hash = 0;
@@ -1367,7 +1369,36 @@ bool Interpreter::TextureCacheLookup(int i, const TextureCacheKey& key) {
     mRapi->SelectTexture(i, texture_id);
     mRapi->SetSamplerParameters(i, false, 0, 0);
     *n = node;
+    mImportingNode = node;
     return false;
+}
+
+void Interpreter::TextureCacheMarkHiResPending(uint64_t token) {
+    if (mImportingNode != nullptr) {
+        mImportingNode->second.hires_pending_token = token;
+    }
+}
+
+void Interpreter::TextureCacheInvalidateHiRes(const uint64_t* tokens, size_t count) {
+    mImportingNode = nullptr;
+    const uint64_t* end = tokens + count;
+    for (auto it = mTextureCache.map.begin(); it != mTextureCache.map.end();) {
+        const uint64_t token = it->second.hires_pending_token;
+        if (token == 0 || std::find(tokens, end, token) == end) {
+            ++it;
+            continue;
+        }
+        for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
+            if (mRenderingState.mTextures[j] == &*it) {
+                mRenderingState.mTextures[j] = nullptr;
+            }
+        }
+        mTextureCache.lru.erase(it->second.lru_location);
+        mTextureCache.free_texture_ids.push_back(it->second.texture_id);
+        it = mTextureCache.map.erase(it);
+    }
+    mRdp->textures_changed[0] = true;
+    mRdp->textures_changed[1] = true;
 }
 
 std::string_view Interpreter::GetBaseTexturePath(std::string_view path) {
@@ -7931,4 +7962,17 @@ extern "C" void gfx_texture_cache_clear() {
 
 extern "C" void gfx_register_hires_hook(GfxHiResHookFn callback) {
     Fast::gHiResHook = callback;
+}
+
+extern "C" void gfx_hires_mark_pending(uint64_t token) {
+    if (auto interpreter = Fast::mInstance.lock()) {
+        interpreter->TextureCacheMarkHiResPending(token);
+    }
+}
+
+extern "C" void gfx_hires_invalidate_pending(const uint64_t* tokens, size_t count) {
+    auto interpreter = Fast::mInstance.lock();
+    if (interpreter && tokens != nullptr && count > 0) {
+        interpreter->TextureCacheInvalidateHiRes(tokens, count);
+    }
 }

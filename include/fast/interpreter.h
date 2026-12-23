@@ -223,6 +223,8 @@ struct TextureCacheValue {
     // two different textures. Verified on hit (see TextureCacheLookup);
     // 0 when verification is disabled or the key carries no size.
     uint64_t content_hash;
+    // Token the hi-res hook gave this entry while its replacement is still being decoded, 0 otherwise.
+    uint64_t hires_pending_token = 0;
 
     std::list<struct TextureCacheMapIter>::iterator lru_location;
 };
@@ -553,6 +555,8 @@ class Interpreter {
     bool TextureCacheLookup(int i, const TextureCacheKey& key);
     void TextureCacheDelete(const uint8_t* origAddr);
     void TextureCacheDeleteRange(const uint8_t* base, size_t size);
+    void TextureCacheMarkHiResPending(uint64_t token);
+    void TextureCacheInvalidateHiRes(const uint64_t* tokens, size_t count);
     void ResetRdpTextureState();
     void ImportTextureRgba16(int tile, bool importReplacement);
     void ImportTextureRgba32(int tile, bool importReplacement);
@@ -643,6 +647,7 @@ class Interpreter {
     RenderingState mRenderingState{};
 
     GfxTextureCache mTextureCache{};
+    TextureCacheNode* mImportingNode = nullptr; // cache entry being filled since the last lookup miss
     std::map<ColorCombinerKey, ColorCombiner> mColorCombinerPool; // color_combiner_pool;
     std::map<ColorCombinerKey, ColorCombiner>::iterator mPrevCombiner = mColorCombinerPool.end();
     std::set<ShaderProgramKey> mFailedShaderKeys;
@@ -825,8 +830,16 @@ extern "C" void gfx_set_trace_callback(GbiTraceCallbackFn callback);
  *   immediately-following synchronous UploadTexture call. outW / outH carry
  *   the substitute dimensions. Returns true.
  * On miss/disabled, returns false; the decoded N64 pixels upload unchanged.
+ * When the replacement exists but is not decoded yet, the hook calls
+ *   gfx_hires_mark_pending(token) and returns false: the N64 pixels upload now,
+ *   and gfx_hires_invalidate_pending(tokens) later drops only those entries, so
+ *   the next draw imports them again and the hook can return the replacement.
  */
 typedef bool (*GfxHiResHookFn)(uint8_t fmt, uint8_t siz,
                                const uint8_t* rgba8, uint16_t width, uint16_t height,
                                const uint8_t** outBuf, uint16_t* outW, uint16_t* outH);
 extern "C" void gfx_register_hires_hook(GfxHiResHookFn callback);
+/* Only valid inside the hook. `token` is host-defined and must not be 0. */
+extern "C" void gfx_hires_mark_pending(uint64_t token);
+/* Call on the render thread, between frames. */
+extern "C" void gfx_hires_invalidate_pending(const uint64_t* tokens, size_t count);
