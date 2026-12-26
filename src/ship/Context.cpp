@@ -592,7 +592,7 @@ std::string Context::GetAppDirectoryPath(std::string appName) {
     }
 #endif
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(_WIN32)
     char* fpath = std::getenv("SHIP_HOME");
     if (fpath != NULL) {
         return std::string(fpath);
