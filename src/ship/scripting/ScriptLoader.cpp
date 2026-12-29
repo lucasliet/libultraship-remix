@@ -32,6 +32,7 @@ namespace Ship {
 struct ScriptLoader::LoadedScript {
     Scripting::LibraryLoader Loader;
     TCCState* State = nullptr;
+    std::shared_ptr<Archive> Source;
     std::unordered_map<std::string, std::unique_ptr<void*>> ImportPointers;
 
     LoadedScript() = default;
@@ -298,9 +299,8 @@ void ScriptLoader::Compile(const std::shared_ptr<Archive>& archive) {
         }
     }
 
-    mLoadedArchives.push_back(archive);
-
     auto module = std::make_shared<LoadedScript>();
+    module->Source = archive;
 
     const auto& binaries = info.Binaries;
 
@@ -471,15 +471,9 @@ std::vector<std::string> ScriptLoader::GetLoadersInDependencyOrder() const {
     std::unordered_map<std::string, int> inDegree;
     std::unordered_map<std::string, std::vector<std::string>> dependents;
 
-    for (const auto& entry : mLoadedArchives) {
-        const auto& info = entry->GetManifest();
-
-        if (!mLoadedScripts.contains(info.Name)) {
-            continue;
-        }
-
-        archiveMap[info.Name] = entry;
-        inDegree[info.Name] = 0;
+    for (const auto& [name, script] : mLoadedScripts) {
+        archiveMap[name] = script->Source;
+        inDegree[name] = 0;
     }
 
     for (const auto& [name, entry] : archiveMap) {
@@ -572,6 +566,11 @@ void ScriptLoader::UnloadAll(
         loader.Unload();
     }
     mLoadedScripts.clear();
+}
+
+std::shared_ptr<Archive> ScriptLoader::GetLoadedArchive(const std::string& name) const {
+    const auto script = mLoadedScripts.find(name);
+    return script != mLoadedScripts.end() ? script->second->Source : nullptr;
 }
 
 void* ScriptLoader::GetFunction(const std::string& name, const std::string& function) {

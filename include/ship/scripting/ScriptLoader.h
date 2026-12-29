@@ -102,6 +102,13 @@ class ScriptLoader {
     void* GetFunction(const std::string& name, const std::string& function);
 
     /**
+     * @brief Returns the archive a loaded script module was compiled from.
+     * @param name Name of the script module.
+     * @return The archive, which may no longer be mounted, or nullptr if the module is not loaded.
+     */
+    std::shared_ptr<Archive> GetLoadedArchive(const std::string& name) const;
+
+    /**
      * @brief Returns the names of all loaded script modules sorted in dependency order.
      * @return Ordered vector of module names, with dependencies listed before dependents.
      */
@@ -124,7 +131,6 @@ class ScriptLoader {
     std::vector<std::string> mLibraries;
     std::unordered_map<std::string, std::string> mCompileDefines;
     std::unordered_map<std::string, std::shared_ptr<LoadedScript>> mLoadedScripts;
-    std::vector<std::shared_ptr<Archive>> mLoadedArchives;
 };
 
 } // namespace Ship
