@@ -11,6 +11,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(lus_tests
     binary_io_tests.cpp
     string_helper_tests.cpp
+    console_variable_tests.cpp
     crc64_tests.cpp
     postprocess_transpiler_tests.cpp
     postprocess_preset_tests.cpp

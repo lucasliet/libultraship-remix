@@ -239,6 +239,7 @@ bool Context::InitConsoleVariables() {
     }
 
     mConsoleVariables = std::make_shared<ConsoleVariable>();
+    mConsoleVariables->Load();
 
     if (GetConsoleVariables() == nullptr) {
         SPDLOG_ERROR("Failed to initialize console variables");

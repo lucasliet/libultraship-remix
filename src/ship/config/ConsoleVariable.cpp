@@ -12,9 +12,7 @@
 
 namespace Ship {
 
-ConsoleVariable::ConsoleVariable() {
-    Load();
-}
+ConsoleVariable::ConsoleVariable() = default;
 
 ConsoleVariable::~ConsoleVariable() {
     SPDLOG_TRACE("destruct console variables");

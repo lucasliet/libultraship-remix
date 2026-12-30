@@ -52,3 +52,9 @@ extern "C" void portRelocFixupVertexAtRuntime(const void* /*addr*/,
 extern "C" void portRelocFixupTextureAtRuntime(const void* /*addr*/,
                                                unsigned int /*num_bytes*/) {
 }
+
+// interpreter.cpp SegAddr asks the port to resolve an address no reloc file
+// contains; the standalone tests load no reloc file, so nothing resolves.
+extern "C" void* portRelocResolveFallbackAddress(uint32_t /*value*/) {
+    return nullptr;
+}
