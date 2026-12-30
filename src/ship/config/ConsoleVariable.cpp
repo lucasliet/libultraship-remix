@@ -299,6 +299,9 @@ void ConsoleVariable::LoadFromPath(
         auto value = item.value();
         switch (value.type()) {
             case nlohmann::detail::value_t::array:
+                // A block whose keys are all numbers ("gRemix.Toggle.0", "gRemix.Toggle.5", ...) is written as a JSON
+                // array by nlohmann's unflatten once key "0" exists (Config::Save); its items are those keyed values.
+                LoadFromPath(itemPath, value.items());
                 break;
             case nlohmann::detail::value_t::object:
                 if (value.contains("Type") && value["Type"].get<std::string>() == "RGBA") {
